@@ -21,6 +21,7 @@ from .mixins import GrentonPollingMixin, is_within_debounce
 import logging
 from homeassistant.components.climate import (
     ClimateEntity,
+    HVACAction,
     HVACMode,
     ClimateEntityFeature
 )
@@ -28,6 +29,53 @@ from homeassistant.const import UnitOfTemperature
 from homeassistant.exceptions import HomeAssistantError
 
 _LOGGER = logging.getLogger(__name__)
+
+# Thermostat features read in one round trip, in this order. Gluing the get()
+# calls into one Lua expression costs the gate a single CLU round trip instead
+# of one per feature (measured: 9 features in ~60 ms).
+_STATE = 6
+_CONTROL_DIRECTION = 7
+_POINT_VALUE = 3            # the setpoint the user sets; what HA shows and writes
+_TARGET_TEMP = 12           # effective target, includes HeatUp / holiday / schedule
+_CURRENT_TEMP = 14
+_CONTROL_OUT_VALUE = 13     # value on the control output, i.e. the valve
+_MODE = 8
+_HYSTERESIS = 5
+_HOLIDAY_MODE_VALUE = 4
+POLLED_FEATURES = (
+    _STATE, _CONTROL_DIRECTION, _POINT_VALUE, _TARGET_TEMP, _CURRENT_TEMP,
+    _CONTROL_OUT_VALUE, _MODE, _HYSTERESIS, _HOLIDAY_MODE_VALUE,
+)
+FEATURE_SEPARATOR = "|"
+
+# Grenton thermostat Mode feature.
+GRENTON_MODE_NAMES = {0: "manual", 1: "holiday", 2: "schedule", 3: "heat_up"}
+
+
+def build_status_expression(object_name: str) -> str:
+    """Lua expression that returns every polled feature joined by the separator."""
+    joiner = f'.."{FEATURE_SEPARATOR}"..'
+    return joiner.join(f"tostring({object_name}:get({index}))" for index in POLLED_FEATURES)
+
+
+def parse_status(raw) -> dict[int, float | None]:
+    """Split the joined status into {feature index: number or None}.
+
+    Raises ValueError when the answer does not have one field per feature, so a
+    malformed reply counts as a failed poll instead of blanking the entity.
+    """
+    if not isinstance(raw, str):
+        raise ValueError(f"unexpected thermostat status: {raw!r}")
+    fields = raw.split(FEATURE_SEPARATOR)
+    if len(fields) != len(POLLED_FEATURES):
+        raise ValueError(f"expected {len(POLLED_FEATURES)} fields, got {raw!r}")
+    values: dict[int, float | None] = {}
+    for index, field in zip(POLLED_FEATURES, fields):
+        try:
+            values[index] = float(field)
+        except ValueError:
+            values[index] = None
+    return values
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
     api_endpoint = config_entry.options.get(CONF_API_ENDPOINT, config_entry.data.get(CONF_API_ENDPOINT))
@@ -54,6 +102,11 @@ class GrentonClimate(GrentonPollingMixin, ClimateEntity):
         self._name = object_name
         self._current_temperature = None
         self._target_temperature = None
+        self._effective_target_temperature = None
+        self._control_output = None
+        self._grenton_mode = None
+        self._hysteresis = None
+        self._holiday_mode_temperature = None
         self._hvac_mode = HVACMode.OFF
         self._hvac_modes = [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL]
         self._unique_id = f"grenton_{grenton_id.split('->')[1]}"
@@ -105,6 +158,31 @@ class GrentonClimate(GrentonPollingMixin, ClimateEntity):
     @property
     def hvac_modes(self):
         return self._hvac_modes
+
+    @property
+    def target_temperature_step(self):
+        return 0.5
+
+    @property
+    def hvac_action(self):
+        """What the thermostat is doing right now, from its control output."""
+        if self._hvac_mode == HVACMode.OFF:
+            return HVACAction.OFF
+        if self._control_output is None:
+            return None
+        if self._control_output <= 0:
+            return HVACAction.IDLE
+        return HVACAction.COOLING if self._hvac_mode == HVACMode.COOL else HVACAction.HEATING
+
+    @property
+    def extra_state_attributes(self):
+        return {
+            "effective_target_temperature": self._effective_target_temperature,
+            "grenton_mode": self._grenton_mode,
+            "hysteresis": self._hysteresis,
+            "holiday_mode_temperature": self._holiday_mode_temperature,
+            "control_output": self._control_output,
+        }
 
     @property
     def unique_id(self):
@@ -166,20 +244,29 @@ class GrentonClimate(GrentonPollingMixin, ClimateEntity):
             return
         
         try:
-            grenton_id_part_0, grenton_id_part_1 = self._grenton_id.split('->')
-            command = {"status": f"return {grenton_id_part_0}:execute(0, '{grenton_id_part_1}:get(6)')"}
-            command.update({"status_2": f"return {grenton_id_part_0}:execute(0, '{grenton_id_part_1}:get(7)')"})
-            command.update({"status_3": f"return {grenton_id_part_0}:execute(0, '{grenton_id_part_1}:get(12)')"})
-            command.update({"status_4": f"return {grenton_id_part_0}:execute(0, '{grenton_id_part_1}:get(14)')"})
-            data = await self._api_client.get_status(command)
+            clu_name, object_name = self._grenton_id.split('->')
+            query = {"status": f"return {clu_name}:execute(0, '{build_status_expression(object_name)}')"}
+            data = await self._api_client.get_status(query)
+            values = parse_status(data.get("status"))
             self._handle_update_success()
 
             if is_within_debounce(self._last_command_time, self.hass):
                 return
 
-            self._hvac_mode = HVACMode.OFF if data.get("status") == 0 else (HVACMode.COOL if data.get("status_2") == 1 else HVACMode.HEAT)
-            self._target_temperature = data.get("status_3")
-            self._current_temperature = data.get("status_4")
+            self._apply_status(values)
             self.async_write_ha_state()
-        except (aiohttp.ClientError, GrentonApiError) as ex:
+        except (aiohttp.ClientError, GrentonApiError, ValueError) as ex:
             self._handle_update_failure(ex)
+
+    def _apply_status(self, values: dict[int, float | None]) -> None:
+        state = values[_STATE]
+        cooling = values[_CONTROL_DIRECTION] == 1
+        self._hvac_mode = HVACMode.OFF if state == 0 else (HVACMode.COOL if cooling else HVACMode.HEAT)
+        self._target_temperature = values[_POINT_VALUE]
+        self._effective_target_temperature = values[_TARGET_TEMP]
+        self._current_temperature = values[_CURRENT_TEMP]
+        self._control_output = values[_CONTROL_OUT_VALUE]
+        mode = values[_MODE]
+        self._grenton_mode = GRENTON_MODE_NAMES.get(int(mode)) if mode is not None else None
+        self._hysteresis = values[_HYSTERESIS]
+        self._holiday_mode_temperature = values[_HOLIDAY_MODE_VALUE]

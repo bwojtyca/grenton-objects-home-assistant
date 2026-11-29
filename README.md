@@ -134,6 +134,27 @@ GATE_HTTP->HA_Integration_Listener->SendResponse()
 - Binary Sensor 0/1 – DIN / BINARY_SENSOR / ZWAVE
 - User Scripts
 
+### Thermostat (Climate)
+
+Each poll reads all thermostat features in a single Lua expression, so the gate makes one
+round trip to the CLU instead of one per feature.
+
+- **Target temperature** is `PointValue` (feature 3), the setpoint you set. It is what the
+  entity writes, so what you see is what you set.
+- **HVAC action** comes from `ControlOutValue` (feature 13), the value on the thermostat's
+  output: *heating* (or *cooling*) while the valve is driven, *idle* otherwise, *off* when the
+  thermostat is stopped.
+- **Attributes:**
+  - `effective_target_temperature` – `TargetTemp` (feature 12), the target the thermostat
+    actually regulates to. It differs from the setpoint during `HeatUp`, holiday mode or a
+    schedule.
+  - `grenton_mode` – `manual`, `holiday`, `schedule` or `heat_up` (feature 8).
+  - `hysteresis` – feature 5. The thermostat switches at target ± hysteresis / 2.
+  - `holiday_mode_temperature` – feature 4.
+  - `control_output` – feature 13.
+
+Setting a temperature writes `PointValue`, which also ends a running `HeatUp`.
+
 ### Sensor value limits (min/max)
 
 When adding or editing a **Sensor**, you can optionally define a **Minimum valid value** and/or a **Maximum valid value**.
