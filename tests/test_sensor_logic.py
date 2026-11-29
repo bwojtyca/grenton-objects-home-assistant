@@ -304,3 +304,20 @@ async def test_async_update_recovers_after_failures():
     await obj.async_update()
     assert obj.available is True               # recovers on next good read
     assert obj.native_value == 23.5
+
+@pytest.mark.asyncio
+async def test_pushed_value_out_of_range_reports_unknown():
+    obj = create_obj(min_value=-20, max_value=50)
+    await obj.async_force_value(23.2)
+    assert obj.native_value == 23.2
+    await obj.async_force_value(-255)
+    assert obj.native_value is None
+    await obj.async_force_value(22.9)
+    assert obj.native_value == 22.9
+
+
+@pytest.mark.asyncio
+async def test_pushed_value_without_limits_is_kept():
+    obj = create_obj()
+    await obj.async_force_value(-255)
+    assert obj.native_value == -255

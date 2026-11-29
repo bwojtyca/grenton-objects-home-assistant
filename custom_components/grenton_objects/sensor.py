@@ -135,7 +135,17 @@ class GrentonSensor(GrentonPollingMixin, SensorEntity):
             self._unique_id = f"grenton_{grenton_id.split('->')[1] if '->' in grenton_id else grenton_id}"
 
     async def async_force_value(self, value: float):
-        self._native_value = value
+        """Value pushed from Grenton (set_value). Same min/max filter as a poll,
+        so a disconnected 1-Wire probe pushing -255 shows Unknown instead of
+        landing in the long-term statistics."""
+        if not self._is_value_in_range(value):
+            _LOGGER.warning(
+                "Grenton sensor %s pushed out-of-range value %s (allowed min=%s, max=%s); reporting Unknown",
+                self._object_name, value, self._min_value, self._max_value
+            )
+            self._native_value = None
+        else:
+            self._native_value = value
         self.async_write_ha_state()
 
     def _is_value_in_range(self, value) -> bool:
