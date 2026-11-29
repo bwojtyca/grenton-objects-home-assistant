@@ -1,3 +1,15 @@
+refresh:
+  name: Odśwież encje Grenton
+  description: Odczytuje teraz stan wskazanych encji z Grentona, bez czekania na kolejne odpytanie. Wywoływana z Grentona po zmianie (push "coś się zmieniło").
+  fields:
+    entity_id:
+      name: Encje
+      description: Lista entity_id rozdzielona przecinkami albo sama domena, np. climate - wtedy wszystkie encje Grenton tej domeny.
+      required: true
+      example: climate
+      selector:
+        text:
+
 set_state:
   name: Ustaw stan encji Grenton
   description: Ręcznie ustawia stan encji Grenton jako 1 (ON) lub 0 (OFF).

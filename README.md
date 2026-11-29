@@ -155,6 +155,19 @@ round trip to the CLU instead of one per feature.
 
 Setting a temperature writes `PointValue`, which also ends a running `HeatUp`.
 
+**Refresh on change instead of fast polling.** The service `grenton_objects.refresh` re-reads
+entities now. Its `entity_id` is a comma-separated list or a bare domain (`climate` = every
+Grenton thermostat). Call it from Grenton through the push queue when something changed, e.g.
+from the thermostat events `OnOutOn`, `OnOutOff`, `OnChange`:
+
+```lua
+CLU221000000_http->HA_Integration_Queue_Prepare("climate", "refresh", -1, -1, -1, "-")
+```
+
+The reads are scheduled without waiting, so the gate's request is answered at once, and the
+API client merges them into as few gate requests as possible. A slow poll (e.g. 300 s) can stay
+as a fallback for the measured temperature.
+
 ### Sensor value limits (min/max)
 
 When adding or editing a **Sensor**, you can optionally define a **Minimum valid value** and/or a **Maximum valid value**.

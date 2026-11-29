@@ -48,12 +48,12 @@ _UNSUPPORTED_OM_TYPES = {"DALI_MASTER", "Satel"}
 # flag push events wired with a service that does not match the target entity.
 # An empty set means "do not check" (permissive).
 _DOMAIN_SERVICES = {
-    "light": {"set_state", "set_brightness", "set_rgb", "set_rgbw"},
-    "switch": {"set_state"},
-    "binary_sensor": {"set_state"},
-    "cover": {"set_cover"},
-    "sensor": {"set_value"},
-    "climate": {"set_therm_state", "set_therm_target_temp", "set_therm_current_temp"},
+    "light": {"set_state", "set_brightness", "set_rgb", "set_rgbw", "refresh"},
+    "switch": {"set_state", "refresh"},
+    "binary_sensor": {"set_state", "refresh"},
+    "cover": {"set_cover", "refresh"},
+    "sensor": {"set_value", "refresh"},
+    "climate": {"set_therm_state", "set_therm_target_temp", "set_therm_current_temp", "refresh"},
     "button": set(),
     "alarm_control_panel": set(),
 }

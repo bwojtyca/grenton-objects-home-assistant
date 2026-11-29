@@ -14,8 +14,11 @@ from homeassistant.helpers.device_registry import DeviceEntry
 from .const import DOMAIN, CONF_API_ENDPOINT
 from .panel import async_setup_panel
 from homeassistant.exceptions import ServiceValidationError
+import logging
 import voluptuous as vol
 from homeassistant.helpers import config_validation as cv
+
+_LOGGER = logging.getLogger(__name__)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -84,6 +87,32 @@ SERVICE_SET_THERM_TEMP_SCHEMA = vol.Schema({
         vol.Range(min=-999999999, max=999999999)
     )
 })
+
+
+SERVICE_REFRESH_SCHEMA = vol.Schema({
+    vol.Required("entity_id"): str,
+})
+
+
+def entities_to_refresh(entities: dict, target: str) -> list:
+    """Entities named by a refresh call.
+
+    ``target`` is either a comma-separated list of entity ids or a bare domain
+    such as ``climate``, meaning every Grenton entity of that domain. The bare
+    domain keeps the push short: the Grenton gate queue sends only an entity_id
+    string, and one call can then refresh all thermostats at once.
+    """
+    names = [name.strip() for name in target.split(",") if name.strip()]
+    selected = []
+    for name in names:
+        if "." in name:
+            if name in entities:
+                selected.append(entities[name])
+            else:
+                _LOGGER.warning("refresh: entity %s is not a Grenton entity", name)
+        else:
+            selected.extend(e for entity_id, e in entities.items() if entity_id.startswith(name + "."))
+    return selected
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -209,7 +238,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 f"Nie udało się ustawić aktualnej temperatury termostatu dla encji {entity_id}: {err}"
             ) from err
 
+    async def handle_refresh(call: ServiceCall) -> None:
+        """Re-read the named entities from Grenton now.
+
+        Lets a Grenton event ask for a fresh read instead of waiting for the
+        next poll: the CLU pushes "something changed", HA reads the full state.
+        The reads are scheduled, not awaited, so the gate's HTTP request that
+        carried the push is answered at once; the API client merges the reads
+        into as few requests as possible.
+        """
+        entities = hass.data.get(DOMAIN, {}).get("entities", {})
+        for entity in entities_to_refresh(entities, call.data["entity_id"]):
+            hass.async_create_task(entity.async_update())
+
     services = [
+    ("refresh", handle_refresh, SERVICE_REFRESH_SCHEMA),
     ("set_state", handle_set_state, SERVICE_SET_STATE_SCHEMA),
     ("set_brightness", handle_set_brightness, SERVICE_SET_BRIGHTNESS_SCHEMA),
     ("set_rgb", handle_set_rgb, SERVICE_SET_RGB_SCHEMA),
