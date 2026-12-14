@@ -19,7 +19,8 @@ from .const import (
     CONF_AUTO_UPDATE,
     CONF_UPDATE_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
-    DOMAIN
+    DOMAIN,
+    SATEL_UNKNOWN_VALUE,
 )
 from .api import get_api_client, GrentonApiError
 from .mixins import GrentonPollingMixin, is_within_debounce
@@ -75,7 +76,10 @@ class GrentonAlarmControlPanel(GrentonPollingMixin, AlarmControlPanelEntity):
         self._api_client = api_client
 
     async def async_force_state(self, state: int):
-        self._state = AlarmControlPanelState.ARMED_AWAY if state == 1 else AlarmControlPanelState.DISARMED
+        if state == SATEL_UNKNOWN_VALUE:
+            self._state = None
+        else:
+            self._state = AlarmControlPanelState.ARMED_AWAY if state == 1 else AlarmControlPanelState.DISARMED
         self.async_write_ha_state()
 
     @property
@@ -128,7 +132,11 @@ class GrentonAlarmControlPanel(GrentonPollingMixin, AlarmControlPanelEntity):
             if is_within_debounce(self._last_command_time, self.hass):
                 return
 
-            self._state = AlarmControlPanelState.DISARMED if data.get("status") == 0 else AlarmControlPanelState.ARMED_AWAY
+            status = data.get("status")
+            if status == SATEL_UNKNOWN_VALUE:
+                self._state = None
+            else:
+                self._state = AlarmControlPanelState.DISARMED if status == 0 else AlarmControlPanelState.ARMED_AWAY
             self.async_write_ha_state()
         except (aiohttp.ClientError, GrentonApiError) as ex:
             self._handle_update_failure(ex)

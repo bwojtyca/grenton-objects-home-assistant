@@ -86,3 +86,10 @@ async def test_device_class_exposed():
 async def test_device_class_defaults_to_none():
     obj = create_obj()
     assert obj.device_class is None
+
+
+@pytest.mark.asyncio
+async def test_pushed_unknown_state_satel_input():
+    obj = create_obj(grenton_id="CLU511002420->SAT0704", grenton_type="SATEL_INPUT")
+    await obj.async_force_state(-1)
+    assert obj.is_on is None

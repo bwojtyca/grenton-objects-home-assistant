@@ -80,3 +80,28 @@ def test_no_code_required():
     assert obj.code_arm_required is False
     assert obj.code_format is None
     assert obj.supported_features & AlarmControlPanelEntityFeature.ARM_AWAY
+
+
+# A Satel zone reports -1 while the Grenton gate has no connection to the
+# ETHM module; showing that as armed would be a false alarm state.
+@pytest.mark.asyncio
+async def test_update_unknown_when_satel_disconnected():
+    obj = create_obj(response_data={"status": -1})
+    await obj.async_update()
+    assert obj.alarm_state is None
+
+
+@pytest.mark.asyncio
+async def test_update_recovers_from_unknown():
+    obj = create_obj(response_data={"status": -1})
+    await obj.async_update()
+    obj._api_client._response_data = {"status": 0}
+    await obj.async_update()
+    assert obj.alarm_state == AlarmControlPanelState.DISARMED
+
+
+@pytest.mark.asyncio
+async def test_pushed_unknown_state():
+    obj = create_obj()
+    await obj.async_force_state(-1)
+    assert obj.alarm_state is None

@@ -47,6 +47,9 @@ CONF_UPDATE_INTERVAL = "update_interval"
 DEFAULT_UPDATE_INTERVAL = 30  # sekundy
 COMMAND_DEBOUNCE_SECONDS = 2  # ignore poll results this many seconds after a command
 GATE_FAILURE_THRESHOLD = 3  # consecutive failed polls before an entity is marked unavailable
+# Satel objects (input, output, zone) report -1 while the Grenton gate has no
+# connection to the ETHM module, so their real state is unknown.
+SATEL_UNKNOWN_VALUE = -1
 
 DEVICE_TYPE_OPTIONS = [
     "light",

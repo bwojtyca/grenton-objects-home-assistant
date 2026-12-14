@@ -18,7 +18,8 @@ from .const import (
     CONF_AUTO_UPDATE,
     CONF_UPDATE_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
-    DOMAIN
+    DOMAIN,
+    SATEL_UNKNOWN_VALUE,
 )
 from .api import get_api_client, GrentonApiError
 from .mixins import GrentonPollingMixin
@@ -64,7 +65,10 @@ class GrentonBinarySensor(GrentonPollingMixin, BinarySensorEntity):
         self._api_client = api_client
 
     async def async_force_state(self, state: int):
-        self._state = STATE_ON if state == 1 else STATE_OFF
+        if state == SATEL_UNKNOWN_VALUE:
+            self._state = None
+        else:
+            self._state = STATE_ON if state == 1 else STATE_OFF
         self.async_write_ha_state()
 
     @property
@@ -99,7 +103,7 @@ class GrentonBinarySensor(GrentonPollingMixin, BinarySensorEntity):
             data = await self._api_client.get_status(command)
             self._handle_update_success()
             status = data.get("status")
-            if status == -1:
+            if status == SATEL_UNKNOWN_VALUE:
                 # Satel objects report -1 when the state is not yet known; keep it unknown
                 self._state = None
             elif status == 0:

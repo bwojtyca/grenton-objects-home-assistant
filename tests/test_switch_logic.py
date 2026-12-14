@@ -232,3 +232,27 @@ async def test_async_update_satel_zone():
     }
     assert obj._state == STATE_ON
     assert obj.is_on is True
+
+
+# A Satel output reports -1 while the Grenton gate has no connection to the
+# ETHM module; the switch must become unknown instead of on.
+@pytest.mark.asyncio
+async def test_async_update_satel_output_unknown_when_disconnected():
+    obj = create_obj(grenton_id="CLU511002420->SAT7310", grenton_type="SATEL_OUTPUT", response_data={"status": -1})
+    await obj.async_update()
+    assert obj._state is None
+    assert obj.is_on is None
+
+
+@pytest.mark.asyncio
+async def test_async_update_reversed_satel_output_unknown_when_disconnected():
+    obj = create_obj(grenton_id="CLU511002420->SAT7310", grenton_type="SATEL_OUTPUT", reversed_state=True, response_data={"status": -1})
+    await obj.async_update()
+    assert obj.is_on is None
+
+
+@pytest.mark.asyncio
+async def test_async_force_state_unknown():
+    obj = create_obj(grenton_id="CLU511002420->SAT7310", grenton_type="SATEL_OUTPUT", reversed_state=True)
+    await obj.async_force_state(-1)
+    assert obj.is_on is None

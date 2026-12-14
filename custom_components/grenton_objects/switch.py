@@ -20,7 +20,8 @@ from .const import (
     CONF_AUTO_UPDATE,
     CONF_UPDATE_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
-    DOMAIN
+    DOMAIN,
+    SATEL_UNKNOWN_VALUE,
 )
 from .api import get_api_client, GrentonApiError
 from .mixins import GrentonPollingMixin, is_within_debounce
@@ -68,10 +69,16 @@ class GrentonSwitch(GrentonPollingMixin, SwitchEntity):
         self._initialized = False
         self._api_client = api_client
 
+    def _state_from_physical(self, physical_on):
+        """Map the physical output state to the HA state, honouring reversal."""
+        return STATE_ON if (physical_on != self._reversed) else STATE_OFF
+
     async def async_force_state(self, state: int):
         # The pushed value is the physical Grenton Value; invert to the HA state when reversed.
-        physical_on = state == 1
-        self._state = STATE_ON if (physical_on != self._reversed) else STATE_OFF
+        if state == SATEL_UNKNOWN_VALUE:
+            self._state = None
+        else:
+            self._state = self._state_from_physical(state == 1)
         self.async_write_ha_state()
 
     @property
@@ -80,6 +87,8 @@ class GrentonSwitch(GrentonPollingMixin, SwitchEntity):
 
     @property
     def is_on(self):
+        if self._state is None:
+            return None
         return self._state == STATE_ON
 
     @property
@@ -142,8 +151,11 @@ class GrentonSwitch(GrentonPollingMixin, SwitchEntity):
             if is_within_debounce(self._last_command_time, self.hass):
                 return
 
-            physical_on = data.get("status") != 0
-            self._state = STATE_ON if (physical_on != self._reversed) else STATE_OFF
+            status = data.get("status")
+            if status == SATEL_UNKNOWN_VALUE:
+                self._state = None
+            else:
+                self._state = self._state_from_physical(status != 0)
             self.async_write_ha_state()
         except (aiohttp.ClientError, GrentonApiError) as ex:
             self._handle_update_failure(ex)
